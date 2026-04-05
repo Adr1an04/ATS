@@ -1,0 +1,12 @@
+.git
+.gitignore
+.next
+.local
+.tmp-test
+.dist
+node_modules
+playwright-report
+test-results
+tools/*.jar
+tsconfig.tsbuildinfo
+__pycache__

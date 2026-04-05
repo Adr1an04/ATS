@@ -1,0 +1,14 @@
+__pycache__/
+*.pyc
+ats_results/
+node_modules/
+.next/
+.local/
+playwright-report/
+test-results/
+.tmp-test/
+tools/*.jar
+.dist/
+tests/fixtures/generated/
+tsconfig.tsbuildinfo
+

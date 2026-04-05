@@ -1,0 +1,26 @@
+services:
+  ats-resume-lab:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    working_dir: /workspace
+    command: >
+      bash -lc
+      "pnpm install &&
+      node scripts/setup.mjs --download-only &&
+      pnpm dev --hostname 0.0.0.0 --port 3000"
+    environment:
+      CHOKIDAR_USEPOLLING: "1"
+      WATCHPACK_POLLING: "true"
+      PNPM_HOME: /pnpm
+      PNPM_STORE_DIR: /pnpm/store
+    ports:
+      - "3000:3000"
+    volumes:
+      - .:/workspace
+      - ats_node_modules:/workspace/node_modules
+      - ats_pnpm_store:/pnpm/store
+
+volumes:
+  ats_node_modules:
+  ats_pnpm_store:

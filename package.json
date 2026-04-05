@@ -1,0 +1,41 @@
+{
+  "name": "ats-resume-lab",
+  "version": "0.1.0",
+  "private": true,
+  "packageManager": "pnpm@10.7.0",
+  "engines": {
+    "node": ">=20.9.0",
+    "pnpm": ">=10.7.0"
+  },
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "eslint .",
+    "setup": "node scripts/setup.mjs",
+    "doctor": "node scripts/doctor.mjs",
+    "clean": "node scripts/clean.mjs",
+    "fixture:resume": "node scripts/generate-sample-resume.mjs",
+    "test:install": "playwright install chromium",
+    "test": "pnpm run fixture:resume && playwright test",
+    "test:headed": "pnpm run fixture:resume && playwright test --headed",
+    "docker:build": "docker compose build ats-resume-lab",
+    "docker:dev": "docker compose up ats-resume-lab"
+  },
+  "dependencies": {
+    "next": "^16.2.2",
+    "react": "^19.2.4",
+    "react-dom": "^19.2.4"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.59.1",
+    "@tailwindcss/postcss": "^4.2.2",
+    "@types/node": "^25.5.2",
+    "@types/react": "^19.2.14",
+    "@types/react-dom": "^19.2.3",
+    "eslint": "^9.38.0",
+    "eslint-config-next": "^16.2.2",
+    "tailwindcss": "^4.2.2",
+    "typescript": "^6.0.2"
+  }
+}
