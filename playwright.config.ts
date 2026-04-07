@@ -17,9 +17,9 @@ export default defineConfig({
     headless: true,
   },
   webServer: {
-    command: `pnpm exec next dev --hostname 127.0.0.1 --port ${PORT}`,
+    command: "pnpm run test:server",
     url: BASE_URL,
     reuseExistingServer: !process.env.CI,
-    timeout: 180_000,
+    timeout: 300_000,
   },
 });

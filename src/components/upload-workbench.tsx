@@ -1,6 +1,8 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import Link from "next/link";
+import { useState } from "react";
+import type { UrlObject } from "node:url";
 
 import { analyzeResumeLineBreakdown } from "@/lib/resume-bullets";
 import type { AnalyzeResult, ToolingStatus } from "@/lib/ats";
@@ -12,7 +14,7 @@ export function UploadWorkbench({ initialTooling }: { initialTooling: ToolingSta
   const [file, setFile] = useState<File | null>(null);
   const [analysis, setAnalysis] = useState<AnalyzeResult | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [isPending, startTransition] = useTransition();
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const bestParser =
     analysis?.report.parsers.find((parser) => parser.name === analysis.report.best_parser) ??
@@ -32,8 +34,14 @@ export function UploadWorkbench({ initialTooling }: { initialTooling: ToolingSta
   const bestParserText =
     bestParser && analysis ? analysis.texts[bestParser.name] ?? bestParser.text ?? "" : "";
   const bulletBreakdown = bestParserText ? analyzeResumeLineBreakdown(bestParserText) : null;
+  const logsHref: UrlObject = analysis
+    ? {
+        pathname: "/logs",
+        query: { run: analysis.runId },
+      }
+    : { pathname: "/logs" };
 
-  function handleSubmit() {
+  async function handleSubmit() {
     if (!file) {
       setError("Choose a PDF first.");
       return;
@@ -41,29 +49,31 @@ export function UploadWorkbench({ initialTooling }: { initialTooling: ToolingSta
 
     setError(null);
     setAnalysis(null);
+    setIsSubmitting(true);
 
-    startTransition(() => {
+    try {
       const formData = new FormData();
       formData.append("resume", file);
       formData.append("jobDescription", jobDescription);
       formData.append("keywords", keywords);
 
-      void fetch("/api/analyze", {
+      const response = await fetch("/api/analyze", {
         method: "POST",
         body: formData,
-      })
-        .then(async (response) => {
-          const payload = (await response.json()) as AnalyzeResult & { error?: string };
-          if (!response.ok || payload.error) {
-            throw new Error(payload.error || "Analysis failed.");
-          }
-          setAnalysis(payload);
-          setTooling(payload.tooling);
-        })
-        .catch((submitError) => {
-          setError(submitError instanceof Error ? submitError.message : "Analysis failed.");
-        });
-    });
+      });
+      const payload = (await response.json()) as AnalyzeResult & { error?: string };
+
+      if (!response.ok || payload.error) {
+        throw new Error(payload.error || "Analysis failed.");
+      }
+
+      setAnalysis(payload);
+      setTooling(payload.tooling);
+    } catch (submitError) {
+      setError(submitError instanceof Error ? submitError.message : "Analysis failed.");
+    } finally {
+      setIsSubmitting(false);
+    }
   }
 
   return (
@@ -73,7 +83,14 @@ export function UploadWorkbench({ initialTooling }: { initialTooling: ToolingSta
           ATS score
         </h1>
         <p className="mt-2 text-sm text-[var(--muted)]">
-          Use this to check how your resume PDF parses in ATS-style extractors and how closely it matches a job description.
+          Use this to check how your resume PDF parses in ATS-style extractors and how closely it matches a job description. Open{" "}
+          <Link
+            href={logsHref}
+            className="rounded-sm bg-[#eef1ea] px-1 py-0.5 text-[var(--ink)] transition hover:bg-[#dde6db]"
+          >
+            logs
+          </Link>
+          .
         </p>
       </div>
 
@@ -122,10 +139,10 @@ export function UploadWorkbench({ initialTooling }: { initialTooling: ToolingSta
           <button
             type="button"
             onClick={handleSubmit}
-            disabled={isPending}
+            disabled={isSubmitting}
             className="rounded-md bg-[#17261f] px-4 py-2 text-sm font-medium text-white disabled:cursor-not-allowed disabled:opacity-60"
           >
-            {isPending ? "Running..." : "Run analysis"}
+            {isSubmitting ? "Running..." : "Run analysis"}
           </button>
 
           {file ? (

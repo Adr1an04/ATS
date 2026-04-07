@@ -73,8 +73,11 @@ function expectParserHealthy(parser: AtsParserReport): void {
 
 async function assertRunArtifacts(analysis: AnalyzeResult): Promise<void> {
   await expect(fs.access(analysis.runDir)).resolves.toBeUndefined();
+  await expect(fs.access(path.join(analysis.runDir, "analysis-command.txt"))).resolves.toBeUndefined();
   await expect(fs.access(path.join(analysis.runDir, "report.json"))).resolves.toBeUndefined();
   await expect(fs.access(path.join(analysis.runDir, "report.md"))).resolves.toBeUndefined();
+  await expect(fs.access(path.join(analysis.runDir, "stdout.log"))).resolves.toBeUndefined();
+  await expect(fs.access(path.join(analysis.runDir, "stderr.log"))).resolves.toBeUndefined();
   await expect(fs.access(path.join(analysis.runDir, "job_description.txt"))).resolves.toBeUndefined();
 
   if (analysis.resolvedKeywords.length > 0) {
@@ -145,6 +148,7 @@ test("UI upload flow renders the saved analysis summary", async ({ page }) => {
   await page.goto("/");
 
   await expect(page.getByRole("heading", { name: "ATS score" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "logs" })).toHaveAttribute("href", "/logs");
   await page.getByLabel("Resume PDF").setInputFiles(RESUME_PATH);
   await page.getByLabel("Job description").fill(MADE_UP_JOBS.frontendPlatform.jobDescription);
   await page.getByLabel("Extra keywords (optional)").fill("");
@@ -166,4 +170,27 @@ test("UI upload flow renders the saved analysis summary", async ({ page }) => {
     page.getByText(/Built internal web application features in React, Next\.js, and TypeScript/),
   ).toBeVisible();
   await expect(page.getByText(/4\/4 signals/).first()).toBeVisible();
+  await expect(page.getByRole("link", { name: "logs" })).toHaveAttribute("href", /\/logs\?run=/);
+});
+
+test("Logs link opens the saved run log page", async ({ page }) => {
+  await page.goto("/");
+
+  await page.getByLabel("Resume PDF").setInputFiles(RESUME_PATH);
+  await page.getByLabel("Job description").fill(MADE_UP_JOBS.frontendPlatform.jobDescription);
+  await page.getByRole("button", { name: "Run analysis" }).click();
+
+  await expect(page.getByText("Job match score")).toBeVisible({ timeout: 180_000 });
+  await page.getByRole("link", { name: "logs" }).click();
+
+  await expect(page).toHaveURL(/\/logs\?run=/);
+  await expect(page.getByRole("heading", { name: "Run logs" })).toBeVisible();
+  await expect(page.getByText("Resume output by framework")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Poppler pdftotext" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Apache PDFBox" })).toBeVisible();
+  await expect(page.getByText(/Built internal web application features in React, Next\.js, and TypeScript/)).toBeVisible();
+  await expect(page.getByText("Analysis command")).toBeVisible();
+  await expect(page.getByText("stdout.log")).toBeVisible();
+  await expect(page.getByText("stderr.log")).toBeVisible();
+  await expect(page.getByText("Parser command logs")).toBeVisible();
 });

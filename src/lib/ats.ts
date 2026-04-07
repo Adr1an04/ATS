@@ -89,6 +89,37 @@ export interface AnalyzeResult {
   parserConsistencyScore: number | null;
 }
 
+export interface StoredRunSummary {
+  runId: string;
+  runDir: string;
+  pdfName: string;
+  generatedAt: string | null;
+  overallScore: number | null;
+  bestParser: string | null;
+}
+
+export interface StoredRunParserLog {
+  name: string;
+  label: string;
+  status: string;
+  score: number;
+  command: string[];
+  warnings: string[];
+  textPath: string | null;
+  text: string | null;
+}
+
+export interface StoredRunDetails extends StoredRunSummary {
+  report: AtsReport | null;
+  reportMarkdown: string | null;
+  jobDescription: string | null;
+  keywords: string | null;
+  analysisCommand: string | null;
+  stdoutLog: string | null;
+  stderrLog: string | null;
+  parserLogs: StoredRunParserLog[];
+}
+
 export interface AnalyzeOptions {
   fileName: string;
   fileBuffer: Buffer;
@@ -367,6 +398,14 @@ async function ensureDir(dirPath: string): Promise<void> {
   await fs.mkdir(dirPath, { recursive: true });
 }
 
+async function readTextIfExists(filePath: string): Promise<string | null> {
+  try {
+    return await fs.readFile(filePath, "utf-8");
+  } catch {
+    return null;
+  }
+}
+
 function escapeRegex(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
@@ -576,6 +615,16 @@ function sanitizeStem(fileName: string): string {
     .slice(0, 48) || "resume";
 }
 
+function formatCommandLine(parts: string[]): string {
+  return parts
+    .map((part) => (/[\s"'`$]/.test(part) ? JSON.stringify(part) : part))
+    .join(" ");
+}
+
+function parseStoredRunId(runId: string): string | null {
+  return /^[A-Za-z0-9._-]+$/.test(runId) ? runId : null;
+}
+
 function runProcess(command: string, args: string[]): Promise<{ code: number; stdout: string; stderr: string }> {
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, {
@@ -617,6 +666,97 @@ async function fileExists(filePath: string | null | undefined): Promise<boolean>
   } catch {
     return false;
   }
+}
+
+async function readStoredReport(runDir: string): Promise<AtsReport | null> {
+  const reportRaw = await readTextIfExists(path.join(runDir, "report.json"));
+  if (!reportRaw) {
+    return null;
+  }
+
+  try {
+    return JSON.parse(reportRaw) as AtsReport;
+  } catch {
+    return null;
+  }
+}
+
+function createStoredRunSummary(runId: string, report: AtsReport | null): StoredRunSummary {
+  const fallbackPdfName = `${runId.split("-").slice(6).join("-") || runId}.pdf`;
+
+  return {
+    runId,
+    runDir: path.join(RUNS_DIR, runId),
+    pdfName: report?.pdf_path ? path.basename(report.pdf_path) : fallbackPdfName,
+    generatedAt: report?.generated_at ?? null,
+    overallScore: report?.overall_score ?? null,
+    bestParser: report?.best_parser ?? null,
+  };
+}
+
+export async function listStoredRuns(limit = 12): Promise<StoredRunSummary[]> {
+  await ensureDir(RUNS_DIR);
+
+  const entries = await fs.readdir(RUNS_DIR, { withFileTypes: true });
+  const runIds = entries
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name)
+    .sort()
+    .reverse()
+    .slice(0, limit);
+
+  return Promise.all(
+    runIds.map(async (runId) => {
+      const runDir = path.join(RUNS_DIR, runId);
+      const report = await readStoredReport(runDir);
+      return createStoredRunSummary(runId, report);
+    }),
+  );
+}
+
+export async function getStoredRunDetails(runId?: string): Promise<StoredRunDetails | null> {
+  await ensureDir(RUNS_DIR);
+
+  const resolvedRunId = runId
+    ? parseStoredRunId(runId)
+    : (await listStoredRuns(1))[0]?.runId ?? null;
+
+  if (!resolvedRunId) {
+    return null;
+  }
+
+  const runDir = path.join(RUNS_DIR, resolvedRunId);
+  if (!(await fileExists(runDir))) {
+    return null;
+  }
+
+  const report = await readStoredReport(runDir);
+  const parserLogs = report
+    ? await Promise.all(
+        report.parsers.map(async (parser) => ({
+          name: parser.name,
+          label: parser.label,
+          status: parser.status,
+          score: parser.score,
+          command: parser.command,
+          warnings: parser.warnings,
+          textPath: parser.text_path,
+          text: parser.text_path ? await readTextIfExists(parser.text_path) : null,
+        })),
+      )
+    : [];
+
+  return {
+    ...createStoredRunSummary(resolvedRunId, report),
+    report,
+    reportMarkdown: await readTextIfExists(path.join(runDir, "report.md")),
+    jobDescription: await readTextIfExists(path.join(runDir, "job_description.txt")),
+    keywords: await readTextIfExists(path.join(runDir, "keywords.txt")),
+    analysisCommand: await readTextIfExists(path.join(runDir, "analysis-command.txt")),
+    stdoutLog: await readTextIfExists(path.join(runDir, "stdout.log")),
+    stderrLog: await readTextIfExists(path.join(runDir, "stderr.log")),
+    parserLogs,
+  };
 }
 
 async function walkForMatch(
@@ -775,7 +915,16 @@ export async function runAnalysis(options: AnalyzeOptions): Promise<AnalyzeResul
     args.push("--tika-jar", tooling.jars.tika);
   }
 
+  await fs.writeFile(
+    path.join(runDir, "analysis-command.txt"),
+    formatCommandLine(["python3", ...args]),
+    "utf-8",
+  );
   const result = await runProcess("python3", args);
+  await Promise.all([
+    fs.writeFile(path.join(runDir, "stdout.log"), result.stdout, "utf-8"),
+    fs.writeFile(path.join(runDir, "stderr.log"), result.stderr, "utf-8"),
+  ]);
   const reportPath = path.join(runDir, "report.json");
 
   if (result.code !== 0) {
